@@ -1,0 +1,19 @@
+{
+  "name": "kaptura",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kaptura — Captura de pantalla, anotaciones y guías paso a paso (Electron + NestJS + Vue 3)",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB,APP -c blue,green,magenta \"npm run dev -w apps/backend\" \"npm run dev -w apps/web\" \"npm run dev -w apps/desktop\"",
+    "dev:backend": "npm run dev -w apps/backend",
+    "dev:web": "npm run dev -w apps/web",
+    "dev:desktop": "npm run dev -w apps/desktop",
+    "build": "npm run build -w apps/backend && npm run build -w apps/web && npm run build -w apps/desktop"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
