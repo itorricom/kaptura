@@ -43,6 +43,8 @@ function createMainWindow(): void {
     minWidth: 900,
     minHeight: 600,
     title: 'Kaptura',
+    icon: createTrayIcon(),
+    autoHideMenuBar: true,
     backgroundColor: '#0f172a',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -285,6 +287,7 @@ function registerIpcHandlers(): void {
 }
 
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
   createMainWindow();
   createTray();
   registerShortcuts();

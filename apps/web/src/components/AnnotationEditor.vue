@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
 import { CaptureRecord, getCaptureImageUrl } from '../api/captures';
 
 type Tool = 'arrow' | 'rect' | 'step' | 'text' | 'blur';
@@ -290,7 +290,38 @@ async function save() {
   }
 }
 
-onMounted(loadBaseImage);
+function onKeyDown(e: KeyboardEvent) {
+  const target = e.target as HTMLElement | null;
+  const isTyping = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
+
+  if (e.key === 'Escape' && !isTyping) {
+    emit('close');
+    return;
+  }
+
+  if (e.ctrlKey || e.metaKey) {
+    const key = e.key.toLowerCase();
+    if (key === 'z' && !isTyping) {
+      e.preventDefault();
+      undo();
+    } else if (key === 's') {
+      e.preventDefault();
+      void save();
+    } else if (key === 'c' && !isTyping) {
+      e.preventDefault();
+      void copyToClipboard();
+    }
+  }
+}
+
+onMounted(() => {
+  loadBaseImage();
+  window.addEventListener('keydown', onKeyDown);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeyDown);
+});
 watch(() => props.capture.id, () => {
   title.value = props.capture.title;
   annotations.value = [];
@@ -327,10 +358,10 @@ watch(() => props.capture.id, () => {
       </div>
 
       <div class="toolbar-group">
-        <button :disabled="annotations.length === 0" @click="undo">Deshacer</button>
+        <button :disabled="annotations.length === 0" title="Deshacer (Ctrl+Z)" @click="undo">Deshacer</button>
         <button :disabled="annotations.length === 0" @click="clearAll">Limpiar</button>
-        <button @click="copyToClipboard">📋 Copiar</button>
-        <button class="primary" :disabled="saving" @click="save">
+        <button title="Copiar al portapapeles (Ctrl+C)" @click="copyToClipboard">📋 Copiar</button>
+        <button class="primary" :disabled="saving" title="Guardar cambios (Ctrl+S)" @click="save">
           {{ saving ? 'Guardando...' : '💾 Guardar' }}
         </button>
       </div>
