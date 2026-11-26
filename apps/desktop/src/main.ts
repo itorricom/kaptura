@@ -16,13 +16,16 @@ import * as path from 'path';
 const API_BASE = 'http://127.0.0.1:3456/api';
 const WEB_DEV_URL = 'http://localhost:5173';
 
+interface OverlaySession {
+  win: BrowserWindow;
+  image: NativeImage;
+  display: Electron.Display;
+}
+
 let mainWindow: BrowserWindow | null = null;
-let overlayWindow: BrowserWindow | null = null;
+const overlaySessions = new Map<number, OverlaySession>();
 let tray: Tray | null = null;
 let isQuitting = false;
-
-let pendingScreenImage: NativeImage | null = null;
-let pendingScaleFactor = 1;
 let pendingWorkspaceId = 'default';
 
 function createTrayIcon(): NativeImage {
@@ -76,31 +79,43 @@ function showMainWindow(): void {
   mainWindow?.focus();
 }
 
+async function captureAllDisplays(): Promise<
+  Array<{ image: NativeImage; display: Electron.Display }>
+> {
+  const displays = screen.getAllDisplays();
+  const maxWidth = Math.max(
+    ...displays.map((d) => Math.round(d.size.width * (d.scaleFactor || 1))),
+  );
+  const maxHeight = Math.max(
+    ...displays.map((d) => Math.round(d.size.height * (d.scaleFactor || 1))),
+  );
+
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: { width: maxWidth, height: maxHeight },
+  });
+
+  if (sources.length === 0) {
+    throw new Error('No screen source available');
+  }
+
+  return displays.map((display, index) => {
+    const matched =
+      sources.find((s) => s.display_id === String(display.id)) ??
+      sources[index] ??
+      sources[0];
+    return { image: matched.thumbnail, display };
+  });
+}
+
 async function captureActiveDisplay(): Promise<{
   image: NativeImage;
   display: Electron.Display;
 }> {
   const cursor = screen.getCursorScreenPoint();
-  const display = screen.getDisplayNearestPoint(cursor);
-  const { width, height } = display.size;
-  const scaleFactor = display.scaleFactor || 1;
-
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: {
-      width: Math.round(width * scaleFactor),
-      height: Math.round(height * scaleFactor),
-    },
-  });
-
-  const matched =
-    sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
-
-  if (!matched) {
-    throw new Error('No screen source available');
-  }
-
-  return { image: matched.thumbnail, display };
+  const activeDisplay = screen.getDisplayNearestPoint(cursor);
+  const all = await captureAllDisplays();
+  return all.find((item) => item.display.id === activeDisplay.id) ?? all[0];
 }
 
 async function saveCaptureToBackend(
@@ -147,8 +162,9 @@ async function startFullscreenCapture(workspaceId = 'default'): Promise<void> {
 }
 
 async function startRegionCapture(workspaceId = 'default'): Promise<void> {
-  if (overlayWindow) {
-    overlayWindow.focus();
+  if (overlaySessions.size > 0) {
+    const first = overlaySessions.values().next().value;
+    first?.win.focus();
     return;
   }
 
@@ -158,50 +174,61 @@ async function startRegionCapture(workspaceId = 'default'): Promise<void> {
     await new Promise((r) => setTimeout(r, 180));
   }
 
-  const { image, display } = await captureActiveDisplay();
-  pendingScreenImage = image;
-  pendingScaleFactor = display.scaleFactor || 1;
+  const captures = await captureAllDisplays();
   pendingWorkspaceId = workspaceId;
 
-  const { x, y, width, height } = display.bounds;
+  const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 
-  overlayWindow = new BrowserWindow({
-    x,
-    y,
-    width,
-    height,
-    frame: false,
-    transparent: false,
-    resizable: false,
-    movable: false,
-    fullscreenable: false,
-    skipTaskbar: true,
-    alwaysOnTop: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'overlay-preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  });
+  for (const { image, display } of captures) {
+    const { x, y, width, height } = display.bounds;
 
-  overlayWindow.setAlwaysOnTop(true, 'screen-saver');
-  overlayWindow.loadFile(path.join(__dirname, '..', 'assets', 'overlay.html'));
+    const win = new BrowserWindow({
+      x,
+      y,
+      width,
+      height,
+      frame: false,
+      transparent: false,
+      resizable: false,
+      movable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'overlay-preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
 
-  overlayWindow.webContents.once('did-finish-load', () => {
-    overlayWindow?.webContents.send('overlay:init', image.toDataURL());
-    overlayWindow?.focus();
-  });
+    // Enforce exact bounds on secondary displays with mixed DPI scaling
+    win.setBounds(display.bounds);
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.loadFile(path.join(__dirname, '..', 'assets', 'overlay.html'));
 
-  overlayWindow.on('closed', () => {
-    overlayWindow = null;
-  });
+    const wcId = win.webContents.id;
+    overlaySessions.set(wcId, { win, image, display });
+
+    win.webContents.once('did-finish-load', () => {
+      win.webContents.send('overlay:init', image.toDataURL());
+      if (display.id === cursorDisplay.id) {
+        win.focus();
+      }
+    });
+
+    win.on('closed', () => {
+      overlaySessions.delete(wcId);
+    });
+  }
 }
 
-function closeOverlay(): void {
-  if (overlayWindow) {
-    overlayWindow.close();
-    overlayWindow = null;
+function closeAllOverlays(): void {
+  for (const session of Array.from(overlaySessions.values())) {
+    if (!session.win.isDestroyed()) {
+      session.win.close();
+    }
   }
+  overlaySessions.clear();
 }
 
 function createTray(): void {
@@ -262,26 +289,33 @@ function registerIpcHandlers(): void {
 
   ipcMain.on(
     'overlay:complete',
-    async (_event, rect: { x: number; y: number; width: number; height: number }) => {
-      closeOverlay();
-      if (!pendingScreenImage) return;
+    async (event, rect: { x: number; y: number; width: number; height: number }) => {
+      const session = overlaySessions.get(event.sender.id);
+      closeAllOverlays();
+      if (!session) return;
 
-      const scale = pendingScaleFactor;
-      const cropped = pendingScreenImage.crop({
-        x: Math.max(0, Math.round(rect.x * scale)),
-        y: Math.max(0, Math.round(rect.y * scale)),
-        width: Math.max(1, Math.round(rect.width * scale)),
-        height: Math.max(1, Math.round(rect.height * scale)),
+      const imgSize = session.image.getSize();
+      const scaleX = imgSize.width / session.display.bounds.width;
+      const scaleY = imgSize.height / session.display.bounds.height;
+
+      const cropX = Math.max(0, Math.round(rect.x * scaleX));
+      const cropY = Math.max(0, Math.round(rect.y * scaleY));
+      const cropW = Math.min(imgSize.width - cropX, Math.max(1, Math.round(rect.width * scaleX)));
+      const cropH = Math.min(imgSize.height - cropY, Math.max(1, Math.round(rect.height * scaleY)));
+
+      const cropped = session.image.crop({
+        x: cropX,
+        y: cropY,
+        width: cropW,
+        height: cropH,
       });
 
-      pendingScreenImage = null;
       await saveCaptureToBackend(cropped, pendingWorkspaceId, 'Región');
     },
   );
 
   ipcMain.on('overlay:cancel', () => {
-    pendingScreenImage = null;
-    closeOverlay();
+    closeAllOverlays();
     showMainWindow();
   });
 }

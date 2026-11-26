@@ -158,6 +158,10 @@
         updateRect(e.clientX, e.clientY);
       });
 
+      document.addEventListener('mouseleave', () => {
+        loupeWrap.style.display = 'none';
+      });
+
       window.addEventListener('mouseup', (e) => {
         if (!dragging) return;
         dragging = false;
