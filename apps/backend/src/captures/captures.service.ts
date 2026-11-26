@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import Tesseract from 'tesseract.js';
 import {
   CaptureRecord,
   CreateCaptureDto,
@@ -180,6 +181,19 @@ export class CapturesService {
 
     this.writeDb(db);
     return { deleted: true, id };
+  }
+
+  async extractTextFromCapture(
+    id: string,
+    lang = 'spa+eng',
+  ): Promise<{ id: string; text: string; confidence: number }> {
+    const imgPath = this.getCaptureImagePath(id);
+    const result = await Tesseract.recognize(imgPath, lang);
+    return {
+      id,
+      text: result.data.text.trim(),
+      confidence: Math.round(result.data.confidence),
+    };
   }
 
   exportGuideHtml(dto: ExportGuideDto): string {

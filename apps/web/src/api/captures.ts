@@ -65,6 +65,19 @@ export async function deleteCapture(id: string): Promise<void> {
   if (!res.ok) throw new Error('No se pudo eliminar la captura');
 }
 
+export async function extractCaptureText(
+  id: string,
+  lang = 'spa+eng',
+): Promise<{ id: string; text: string; confidence: number }> {
+  const res = await fetch(`${API_BASE}/captures/${id}/ocr`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lang }),
+  });
+  if (!res.ok) throw new Error('No se pudo extraer texto con OCR');
+  return res.json();
+}
+
 export async function exportGuideHtml(title: string, captureIds: string[]): Promise<string> {
   const res = await fetch(`${API_BASE}/guides/export`, {
     method: 'POST',

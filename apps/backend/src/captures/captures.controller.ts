@@ -73,6 +73,11 @@ export class CapturesController {
     return this.capturesService.deleteCapture(id);
   }
 
+  @Post('captures/:id/ocr')
+  extractText(@Param('id') id: string, @Body() body?: { lang?: string }) {
+    return this.capturesService.extractTextFromCapture(id, body?.lang || 'spa+eng');
+  }
+
   @Post('guides/export')
   @Header('Content-Type', 'text/html; charset=utf-8')
   exportGuide(@Body() dto: ExportGuideDto) {

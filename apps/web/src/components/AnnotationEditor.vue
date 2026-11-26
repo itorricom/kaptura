@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue';
-import { CaptureRecord, getCaptureImageUrl } from '../api/captures';
+import { CaptureRecord, extractCaptureText, getCaptureImageUrl } from '../api/captures';
 
 type Tool = 'arrow' | 'rect' | 'step' | 'text' | 'blur';
 
@@ -36,6 +36,11 @@ const annotations = ref<Annotation[]>([]);
 const draft = ref<Annotation | null>(null);
 const isDrawing = ref(false);
 const saving = ref(false);
+const ocrLoading = ref(false);
+const ocrModalOpen = ref(false);
+const ocrText = ref('');
+const ocrConfidence = ref(0);
+const ocrCopied = ref(false);
 
 const colors = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#a855f7', '#ffffff', '#000000'];
 
@@ -273,6 +278,31 @@ async function copyToClipboard() {
   }
 }
 
+async function runOcr() {
+  ocrLoading.value = true;
+  ocrCopied.value = false;
+  try {
+    const res = await extractCaptureText(props.capture.id);
+    ocrText.value = res.text || '(No se detectó texto en la imagen)';
+    ocrConfidence.value = res.confidence;
+    ocrModalOpen.value = true;
+  } catch (err) {
+    ocrText.value = err instanceof Error ? err.message : 'Error ejecutando OCR';
+    ocrConfidence.value = 0;
+    ocrModalOpen.value = true;
+  } finally {
+    ocrLoading.value = false;
+  }
+}
+
+async function copyOcrText() {
+  await navigator.clipboard.writeText(ocrText.value);
+  ocrCopied.value = true;
+  setTimeout(() => {
+    ocrCopied.value = false;
+  }, 1800);
+}
+
 async function save() {
   const canvas = canvasRef.value;
   if (!canvas) return;
@@ -360,6 +390,9 @@ watch(() => props.capture.id, () => {
       <div class="toolbar-group">
         <button :disabled="annotations.length === 0" title="Deshacer (Ctrl+Z)" @click="undo">Deshacer</button>
         <button :disabled="annotations.length === 0" @click="clearAll">Limpiar</button>
+        <button :disabled="ocrLoading" title="Extraer texto (OCR)" @click="runOcr">
+          {{ ocrLoading ? '⏳ OCR...' : '🔍 OCR' }}
+        </button>
         <button title="Copiar al portapapeles (Ctrl+C)" @click="copyToClipboard">📋 Copiar</button>
         <button class="primary" :disabled="saving" title="Guardar cambios (Ctrl+S)" @click="save">
           {{ saving ? 'Guardando...' : '💾 Guardar' }}
@@ -377,6 +410,22 @@ watch(() => props.capture.id, () => {
         @mouseleave="onPointerUp"
       />
     </main>
+
+    <div v-if="ocrModalOpen" class="modal-backdrop" @click.self="ocrModalOpen = false">
+      <div class="modal-card">
+        <div class="modal-header">
+          <strong>Texto extraído (OCR · {{ ocrConfidence }}% confianza)</strong>
+          <button @click="ocrModalOpen = false">✕</button>
+        </div>
+        <textarea v-model="ocrText" class="ocr-textarea" rows="10" />
+        <div class="modal-actions">
+          <button class="primary" @click="copyOcrText">
+            {{ ocrCopied ? '✓ Copiado' : '📋 Copiar texto' }}
+          </button>
+          <button @click="ocrModalOpen = false">Cerrar</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -439,5 +488,50 @@ watch(() => props.capture.id, () => {
   border-radius: 6px;
   cursor: crosshair;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.72);
+  display: grid;
+  place-items: center;
+  z-index: 40;
+}
+
+.modal-card {
+  width: min(620px, 92vw);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ocr-textarea {
+  width: 100%;
+  background: #0b1220;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  font-family: 'Consolas', 'Segoe UI', monospace;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>
