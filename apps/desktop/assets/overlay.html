@@ -68,6 +68,35 @@
         font-size: 13px;
         pointer-events: none;
       }
+
+      #loupe-wrap {
+        position: fixed;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      #loupe {
+        width: 132px;
+        height: 132px;
+        border-radius: 12px;
+        border: 2px solid #38bdf8;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+        background: #0f172a;
+      }
+
+      #coords {
+        background: rgba(15, 23, 42, 0.92);
+        color: #e2e8f0;
+        border: 1px solid #334155;
+        border-radius: 6px;
+        padding: 2px 8px;
+        font-family: 'Consolas', 'Segoe UI', monospace;
+        font-size: 11px;
+      }
     </style>
   </head>
   <body>
@@ -76,19 +105,33 @@
     <div id="selection"></div>
     <div id="badge"></div>
     <div id="hint">Arrastra para seleccionar el área · ESC para cancelar</div>
+    <div id="loupe-wrap">
+      <canvas id="loupe" width="132" height="132"></canvas>
+      <div id="coords">0, 0</div>
+    </div>
 
     <script>
       const bg = document.getElementById('bg');
       const mask = document.getElementById('mask');
       const selection = document.getElementById('selection');
       const badge = document.getElementById('badge');
+      const loupeWrap = document.getElementById('loupe-wrap');
+      const loupeCanvas = document.getElementById('loupe');
+      const loupeCtx = loupeCanvas.getContext('2d');
+      const coordsEl = document.getElementById('coords');
 
+      let sourceImg = null;
       let startX = 0;
       let startY = 0;
       let dragging = false;
 
       window.kapturaOverlay.onInit((dataUrl) => {
         bg.src = dataUrl;
+        const img = new Image();
+        img.onload = () => {
+          sourceImg = img;
+        };
+        img.src = dataUrl;
       });
 
       window.addEventListener('keydown', (e) => {
@@ -106,9 +149,11 @@
         selection.style.display = 'block';
         badge.style.display = 'block';
         updateRect(e.clientX, e.clientY);
+        updateLoupe(e.clientX, e.clientY);
       });
 
       window.addEventListener('mousemove', (e) => {
+        updateLoupe(e.clientX, e.clientY);
         if (!dragging) return;
         updateRect(e.clientX, e.clientY);
       });
@@ -142,6 +187,60 @@
         badge.textContent = `${Math.round(r.width)} × ${Math.round(r.height)} px`;
         badge.style.left = Math.min(window.innerWidth - 110, r.x + 6) + 'px';
         badge.style.top = Math.max(10, r.y - 30) + 'px';
+      }
+
+      function updateLoupe(clientX, clientY) {
+        if (!sourceImg) return;
+        loupeWrap.style.display = 'flex';
+
+        const offset = 22;
+        const boxW = 140;
+        const boxH = 165;
+        const left = clientX + offset + boxW > window.innerWidth ? clientX - offset - boxW : clientX + offset;
+        const top = clientY + offset + boxH > window.innerHeight ? clientY - offset - boxH : clientY + offset;
+
+        loupeWrap.style.left = Math.max(8, left) + 'px';
+        loupeWrap.style.top = Math.max(8, top) + 'px';
+
+        const scaleX = sourceImg.naturalWidth / window.innerWidth;
+        const scaleY = sourceImg.naturalHeight / window.innerHeight;
+        const srcX = clientX * scaleX;
+        const srcY = clientY * scaleY;
+
+        const zoom = 5;
+        const size = loupeCanvas.width;
+        const sampleW = size / zoom;
+        const sampleH = size / zoom;
+
+        loupeCtx.save();
+        loupeCtx.fillStyle = '#0f172a';
+        loupeCtx.fillRect(0, 0, size, size);
+        loupeCtx.imageSmoothingEnabled = false;
+        loupeCtx.drawImage(
+          sourceImg,
+          srcX - sampleW / 2,
+          srcY - sampleH / 2,
+          sampleW,
+          sampleH,
+          0,
+          0,
+          size,
+          size,
+        );
+
+        // Crosshair at exact center
+        const mid = size / 2;
+        loupeCtx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+        loupeCtx.lineWidth = 1;
+        loupeCtx.beginPath();
+        loupeCtx.moveTo(mid, 0);
+        loupeCtx.lineTo(mid, size);
+        loupeCtx.moveTo(0, mid);
+        loupeCtx.lineTo(size, mid);
+        loupeCtx.stroke();
+        loupeCtx.restore();
+
+        coordsEl.textContent = `${Math.round(srcX)}, ${Math.round(srcY)} px`;
       }
     </script>
   </body>
