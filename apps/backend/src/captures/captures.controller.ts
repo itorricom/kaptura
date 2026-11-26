@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Header,
+  Inject,
   Param,
   Post,
   Put,
@@ -21,7 +22,9 @@ import {
 
 @Controller()
 export class CapturesController {
-  constructor(private readonly capturesService: CapturesService) {}
+  constructor(
+    @Inject(CapturesService) private readonly capturesService: CapturesService,
+  ) {}
 
   @Get('health')
   health() {

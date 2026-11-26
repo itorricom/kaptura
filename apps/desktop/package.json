@@ -5,8 +5,8 @@
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "dev": "npm run build && wait-on http://127.0.0.1:3456/api/health http://localhost:5173 && electron .",
-    "start": "npm run build && electron ."
+    "dev": "npm run build && wait-on http://127.0.0.1:3456/api/health http://localhost:5173 && node scripts/launch-electron.cjs",
+    "start": "npm run build && node scripts/launch-electron.cjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
