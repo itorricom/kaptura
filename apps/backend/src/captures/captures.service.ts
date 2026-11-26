@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import Tesseract from 'tesseract.js';
+import PDFDocument from 'pdfkit';
+import { Document, HeadingLevel, ImageRun, Packer, Paragraph, TextRun } from 'docx';
 import {
   CaptureRecord,
   CreateCaptureDto,
@@ -246,5 +248,122 @@ export class CapturesService {
   ${sections}
 </body>
 </html>`;
+  }
+
+  private getSelectedCaptures(captureIds: string[]): CaptureRecord[] {
+    const db = this.readDb();
+    const selected = captureIds
+      .map((id) => db.captures.find((c) => c.id === id))
+      .filter((c): c is CaptureRecord => Boolean(c));
+
+    if (selected.length === 0) {
+      throw new BadRequestException('Select at least one capture to export a guide.');
+    }
+    return selected;
+  }
+
+  async exportGuidePdf(dto: ExportGuideDto): Promise<Buffer> {
+    const selected = this.getSelectedCaptures(dto.captureIds);
+
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({ margin: 48, size: 'A4' });
+      const chunks: Buffer[] = [];
+      doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      doc.fontSize(20).fillColor('#0f172a').text(dto.title || 'Guía paso a paso - Kaptura');
+      doc.moveDown(0.5);
+      doc.fontSize(10).fillColor('#64748b').text(`Generado con Kaptura · ${new Date().toLocaleString()}`);
+      doc.moveDown(1);
+
+      const maxWidth = doc.page.width - 96;
+
+      selected.forEach((cap, idx) => {
+        if (idx > 0) doc.addPage();
+        doc.fontSize(14).fillColor('#1e293b').text(`Paso ${idx + 1}: ${cap.title}`);
+        doc.fontSize(9).fillColor('#64748b').text(`Capturado: ${new Date(cap.createdAt).toLocaleString()}`);
+        doc.moveDown(0.6);
+
+        const imgPath = path.join(this.imagesDir, cap.filename);
+        if (fs.existsSync(imgPath)) {
+          doc.image(imgPath, {
+            fit: [maxWidth, doc.page.height - 200],
+            align: 'center',
+          });
+        }
+      });
+
+      doc.end();
+    });
+  }
+
+  async exportGuideDocx(dto: ExportGuideDto): Promise<Buffer> {
+    const selected = this.getSelectedCaptures(dto.captureIds);
+
+    const children: Paragraph[] = [
+      new Paragraph({
+        text: dto.title || 'Guía paso a paso - Kaptura',
+        heading: HeadingLevel.TITLE,
+      }),
+      new Paragraph({
+        children: [
+          new TextRun({
+            text: `Generado con Kaptura · ${new Date().toLocaleString()}`,
+            color: '64748B',
+            size: 20,
+          }),
+        ],
+        spacing: { after: 300 },
+      }),
+    ];
+
+    selected.forEach((cap, idx) => {
+      children.push(
+        new Paragraph({
+          text: `Paso ${idx + 1}: ${cap.title}`,
+          heading: HeadingLevel.HEADING_2,
+          spacing: { before: 240, after: 80 },
+        }),
+        new Paragraph({
+          children: [
+            new TextRun({
+              text: `Capturado: ${new Date(cap.createdAt).toLocaleString()}`,
+              color: '64748B',
+              size: 18,
+            }),
+          ],
+          spacing: { after: 120 },
+        }),
+      );
+
+      const imgPath = path.join(this.imagesDir, cap.filename);
+      if (fs.existsSync(imgPath)) {
+        const buffer = fs.readFileSync(imgPath);
+        const origW = cap.width > 0 ? cap.width : 800;
+        const origH = cap.height > 0 ? cap.height : 450;
+        const targetW = Math.min(580, origW);
+        const targetH = Math.round((origH / origW) * targetW);
+
+        children.push(
+          new Paragraph({
+            children: [
+              new ImageRun({
+                type: 'png',
+                data: buffer,
+                transformation: { width: targetW, height: targetH },
+              }),
+            ],
+            spacing: { after: 280 },
+          }),
+        );
+      }
+    });
+
+    const doc = new Document({
+      sections: [{ children }],
+    });
+
+    return Packer.toBuffer(doc);
   }
 }

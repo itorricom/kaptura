@@ -87,3 +87,23 @@ export async function exportGuideHtml(title: string, captureIds: string[]): Prom
   if (!res.ok) throw new Error('No se pudo exportar la guía');
   return res.text();
 }
+
+export async function exportGuidePdf(title: string, captureIds: string[]): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/guides/export/pdf`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, captureIds }),
+  });
+  if (!res.ok) throw new Error('No se pudo exportar la guía en PDF');
+  return res.blob();
+}
+
+export async function exportGuideDocx(title: string, captureIds: string[]): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/guides/export/docx`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, captureIds }),
+  });
+  if (!res.ok) throw new Error('No se pudo exportar la guía en Word');
+  return res.blob();
+}

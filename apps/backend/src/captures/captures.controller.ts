@@ -83,4 +83,23 @@ export class CapturesController {
   exportGuide(@Body() dto: ExportGuideDto) {
     return this.capturesService.exportGuideHtml(dto);
   }
+
+  @Post('guides/export/pdf')
+  async exportGuidePdf(@Body() dto: ExportGuideDto, @Res() res: Response) {
+    const buffer = await this.capturesService.exportGuidePdf(dto);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="guia-kaptura.pdf"');
+    return res.send(buffer);
+  }
+
+  @Post('guides/export/docx')
+  async exportGuideDocx(@Body() dto: ExportGuideDto, @Res() res: Response) {
+    const buffer = await this.capturesService.exportGuideDocx(dto);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    res.setHeader('Content-Disposition', 'attachment; filename="guia-kaptura.docx"');
+    return res.send(buffer);
+  }
 }

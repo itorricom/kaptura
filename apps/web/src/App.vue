@@ -5,7 +5,9 @@ import {
   Workspace,
   createWorkspace,
   deleteCapture,
+  exportGuideDocx,
   exportGuideHtml,
+  exportGuidePdf,
   fetchCaptures,
   fetchWorkspaces,
   getCaptureImageUrl,
@@ -111,18 +113,33 @@ async function handleEditorSaved(payload: {
   showToast('Cambios guardados en Kaptura');
 }
 
-async function handleExportGuide() {
-  if (selectedIds.value.length === 0) return;
-  const title = `Guía - ${activeWorkspace.value?.name ?? 'Kaptura'}`;
-  const html = await exportGuideHtml(title, selectedIds.value);
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${title.toLowerCase().replace(/\s+/g, '-')}.html`;
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-  showToast('Guía HTML exportada (puedes abrirla e imprimir a PDF)');
+}
+
+async function handleExportGuide(format: 'html' | 'pdf' | 'docx') {
+  if (selectedIds.value.length === 0) return;
+  const title = `Guía - ${activeWorkspace.value?.name ?? 'Kaptura'}`;
+  const slug = title.toLowerCase().replace(/\s+/g, '-');
+
+  if (format === 'html') {
+    const html = await exportGuideHtml(title, selectedIds.value);
+    downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${slug}.html`);
+    showToast('Guía HTML exportada');
+  } else if (format === 'pdf') {
+    const blob = await exportGuidePdf(title, selectedIds.value);
+    downloadBlob(blob, `${slug}.pdf`);
+    showToast('Guía PDF exportada');
+  } else {
+    const blob = await exportGuideDocx(title, selectedIds.value);
+    downloadBlob(blob, `${slug}.docx`);
+    showToast('Guía Word (.docx) exportada');
+  }
 }
 
 onMounted(async () => {
@@ -192,13 +209,11 @@ onUnmounted(() => {
         </div>
 
         <div class="topbar-actions">
-          <button
-            v-if="selectedIds.length > 0"
-            class="primary"
-            @click="handleExportGuide"
-          >
-            📄 Exportar guía ({{ selectedIds.length }})
-          </button>
+          <template v-if="selectedIds.length > 0">
+            <button @click="handleExportGuide('html')">📄 HTML ({{ selectedIds.length }})</button>
+            <button class="primary" @click="handleExportGuide('pdf')">📕 PDF ({{ selectedIds.length }})</button>
+            <button class="primary" @click="handleExportGuide('docx')">📘 Word ({{ selectedIds.length }})</button>
+          </template>
           <button @click="loadAll">↻ Actualizar</button>
         </div>
       </header>
